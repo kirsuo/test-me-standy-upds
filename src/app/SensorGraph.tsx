@@ -23,23 +23,9 @@ const SensorGraph: React.FC<SensorGraphProps> = ({
   lineColor = '#2563eb',
   avgLineColor = '#16a34a',
 }) => {
-  if (!data || data.length === 0) {
-    return (
-      <div className="w-full h-80 p-6">
-        <h2 className="text-lg font-semibold mb-4">
-          {title ?? (isRecording ? 'Recording in Progress...' : 'Sensor Readings')}
-        </h2>
-        <div className="w-full h-full flex items-center justify-center">
-          <p className="text-gray-500">
-            {isRecording ? 'Waiting for sensor data...' : 'No data available'}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
+  // Hooks must run on every render, so the empty-data check comes after useMemo.
   const { displayData, yDomain, xDomain, dataStats } = useMemo(() => {
-    const displayData = isRecording ? data.slice(-windowSize) : data;
+    const displayData = !data ? [] : isRecording ? data.slice(-windowSize) : data;
 
     const normalizedData = displayData.map(point => ({
       ...point,
@@ -73,6 +59,21 @@ const SensorGraph: React.FC<SensorGraphProps> = ({
 
     return { displayData: normalizedData, yDomain, xDomain, dataStats };
   }, [data, isRecording, windowSize, weightKey, avgWeightKey]);
+
+  if (!data || data.length === 0) {
+    return (
+      <div className="w-full h-80 p-6">
+        <h2 className="text-lg font-semibold mb-4">
+          {title ?? (isRecording ? 'Recording in Progress...' : 'Sensor Readings')}
+        </h2>
+        <div className="w-full h-full flex items-center justify-center">
+          <p className="text-gray-500">
+            {isRecording ? 'Waiting for sensor data...' : 'No data available'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const graphTitle = title ?? (isRecording ? 'Live Sensor Data' : 'Recorded Data Analysis');
 

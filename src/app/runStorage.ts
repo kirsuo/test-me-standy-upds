@@ -9,14 +9,10 @@ export interface Run {
   data: SensorData[];
 }
 
-const STORAGE_KEY = 'hybrid-engine-runs-v1';
+const STORAGE_KEY = 'hybrid-engine-runs-v2'; // v2: load cell + pressure only
 
 // Column order used to store rows compactly (arrays instead of objects).
-const FIELDS = [
-  'weight', 'avgWeight', 'zLoad0', 'avgZLoad0', 'zLoad1', 'avgZLoad1',
-  'psi', 'avgPsi', 'temp1', 'temp2', 'temp3',
-  'coldJunction1', 'coldJunction2', 'coldJunction3',
-] as const;
+const FIELDS = ['weight', 'avgWeight', 'psi', 'avgPsi'] as const;
 
 interface StoredRun { id: number; startedAt: string; rows: number[][] }
 
@@ -79,9 +75,8 @@ export function runCsvFiles(run: Run): { name: string; rows: string[] }[] {
     {
       name: `${prefix}_force_${stamp}.csv`,
       rows: [
-        'Time (s),Horiz Weight (lbs),Horiz Avg (lbs),Z-Cell0 (lbs),Z-Cell0 Avg (lbs),Z-Cell1 (lbs),Z-Cell1 Avg (lbs)',
-        ...run.data.map(r => [t(r), r.weight.toFixed(4), r.avgWeight.toFixed(4), r.zLoad0.toFixed(4),
-          r.avgZLoad0.toFixed(4), r.zLoad1.toFixed(4), r.avgZLoad1.toFixed(4)].join(',')),
+        'Time (s),Load Cell (lbs),Load Cell Avg (lbs)',
+        ...run.data.map(r => [t(r), r.weight.toFixed(4), r.avgWeight.toFixed(4)].join(',')),
       ],
     },
     {
@@ -89,14 +84,6 @@ export function runCsvFiles(run: Run): { name: string; rows: string[] }[] {
       rows: [
         'Time (s),Pressure (PSIG),Avg Pressure (PSIG)',
         ...run.data.map(r => `${t(r)},${r.psi.toFixed(3)},${r.avgPsi.toFixed(3)}`),
-      ],
-    },
-    {
-      name: `${prefix}_temperature_${stamp}.csv`,
-      rows: [
-        'Time (s),Sensor1 Hot (C),Sensor1 Ambient (C),Sensor2 Hot (C),Sensor2 Ambient (C),Sensor3 Hot (C),Sensor3 Ambient (C)',
-        ...run.data.map(r => [t(r), r.temp1.toFixed(2), r.coldJunction1.toFixed(2), r.temp2.toFixed(2),
-          r.coldJunction2.toFixed(2), r.temp3.toFixed(2), r.coldJunction3.toFixed(2)].join(',')),
       ],
     },
   ];
@@ -110,7 +97,7 @@ function downloadFile(name: string, rows: string[]) {
   setTimeout(() => { document.body.removeChild(link); URL.revokeObjectURL(url); }, 200);
 }
 
-/** Downloads the run's three CSV files (force, pressure, temperature). */
+/** Downloads the run's CSV files (force and pressure). */
 export function downloadRun(run: Run) {
   runCsvFiles(run).forEach((f, i) => setTimeout(() => downloadFile(f.name, f.rows), i * 150));
 }

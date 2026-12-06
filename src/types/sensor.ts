@@ -67,5 +67,6 @@ export interface SensorControlsProps {
   onCalibrateZ1: () => Promise<void>;
   onToggleRecording: () => void;
   onExport: () => void;
+  onSendCommand: (text: string) => Promise<void>;
   hasData: boolean;
 }

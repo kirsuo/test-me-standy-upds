@@ -6,6 +6,24 @@ import SensorStats from './SensorStats';
 import SensorGraph from './SensorGraph';
 import PsiGraph from './PsiGraph';
 import TemperatureGraph from './Temperaturegraph';
+import SavedRuns from './SavedRuns';
+import { loadRuns, saveRuns, downloadRun, type Run } from './runStorage';
+
+// ── Classify lines for the monitor color coding ───────────────────────────
+const lineColor = (line: string) => {
+  if (/^ZL[01]:/i.test(line))             return 'text-purple-400'; // Z-axis
+  if (/Current Weight:/i.test(line))       return 'text-blue-400';  // horizontal
+  if (/AvgWeight:/i.test(line))            return 'text-blue-300';
+  if (/Psi:|Current:/i.test(line))         return 'text-red-400';   // pressure
+  if (/Sensor\s+\d+\s+Hot:/i.test(line))  return 'text-yellow-400'; // temperature
+  if (line.startsWith('→ sent:'))          return 'text-cyan-300 font-bold'; // command you sent
+  return 'text-gray-400';
+};
+
+
+// Lines that are not sensor readings: board replies (e.g. to tare/calibrate) and commands you sent.
+const isMessageLine = (line: string) => lineColor(line) === 'text-gray-400' || line.startsWith('→ sent:');
+const MESSAGE_LOG_SIZE = 15;
 
 const LiveSensorDashboard = () => {
   const [serialData, setSerialData]     = useState<SensorData[]>([]);
@@ -19,6 +37,13 @@ const LiveSensorDashboard = () => {
   const [rawLog, setRawLog]         = useState<string[]>([]);
   const rawLogRef                   = useRef<string[]>([]);
   const RAW_LOG_SIZE                = 40;
+  // Board messages and sent commands, kept separately so sensor data doesn't push them off screen
+  const [messageLog, setMessageLog] = useState<string[]>([]);
+  const messageLogRef               = useRef<string[]>([]);
+  const logMessage = (line: string) => {
+    const stamp = new Date().toLocaleTimeString();
+    messageLogRef.current = [`${stamp}  ${line}`, ...messageLogRef.current].slice(0, MESSAGE_LOG_SIZE);
+  };
 
   // ── Horizontal load cell ──────────────────────────────────────────────────
   const [currentWeight, setCurrentWeight] = useState(0);
@@ -64,6 +89,38 @@ const LiveSensorDashboard = () => {
   const timeIntervalRef  = useRef<NodeJS.Timeout | null>(null);
   const reconnectTimeout = useRef<NodeJS.Timeout | null>(null);
 
+  // ── Saved runs (one per Start → Stop Recording) ───────────────────────────
+  const [runs, setRuns]                   = useState<Run[]>([]);
+  const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
+  const [autoDownload, setAutoDownload]   = useState(false);
+  const recordingStartedAtRef             = useRef<string>('');
+
+  useEffect(() => {
+    setRuns(loadRuns());
+    setAutoDownload(localStorage.getItem('hybrid-engine-auto-download') === 'true');
+  }, []);
+
+  const updateRuns = (next: Run[]) => {
+    setRuns(next);
+    if (!saveRuns(next)) {
+      setError('Browser storage is full, so the newest run is only kept until you close this tab. ' +
+        'Download it now, then delete old runs you have already downloaded.');
+    }
+  };
+
+  const handleAutoDownloadChange = (on: boolean) => {
+    setAutoDownload(on);
+    localStorage.setItem('hybrid-engine-auto-download', String(on));
+  };
+
+  // Warn before closing or refreshing the tab in the middle of a recording.
+  useEffect(() => {
+    if (!isRecording) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isRecording]);
+
   // ── Tab ───────────────────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState<'force' | 'pressure' | 'temperature' | 'both'>('both');
 
@@ -85,6 +142,7 @@ const LiveSensorDashboard = () => {
 
     // ── Append to raw monitor ─────────────────────────────────────────────
     rawLogRef.current = [line, ...rawLogRef.current].slice(0, RAW_LOG_SIZE);
+    if (isMessageLine(line)) logMessage(line);
 
     // ── Horizontal load cell (LoadCellCode.ino — unchanged) ───────────────
     // Format:  "Current Weight: 1.23"
@@ -177,6 +235,7 @@ const LiveSensorDashboard = () => {
   useEffect(() => {
     const id = setInterval(() => {
       setRawLog([...rawLogRef.current]);
+      setMessageLog(prev => prev[0] === messageLogRef.current[0] ? prev : [...messageLogRef.current]);
     }, 250);
     return () => clearInterval(id);
   }, []);
@@ -292,12 +351,21 @@ const LiveSensorDashboard = () => {
   };
 
   const sendCommand = async (cmd: string) => {
-    if (!port?.writable) return;
+    if (!port?.writable) {
+      setError(`Could not send "${cmd.trim()}": the serial port is not open for writing. Try reconnecting.`);
+      return;
+    }
     const writer = port.writable.getWriter();
-    try { await writer.write(new TextEncoder().encode(cmd)); }
+    try {
+      await writer.write(new TextEncoder().encode(cmd));
+      // Show what was sent in the Raw Serial Monitor, so you can see whether the board answers.
+      rawLogRef.current = [`→ sent: ${cmd.trim()}`, ...rawLogRef.current].slice(0, RAW_LOG_SIZE);
+      logMessage(`→ sent: ${cmd.trim()}`);
+    }
     catch (err) { setError('Command failed: ' + (err as Error).message); }
     finally { writer.releaseLock(); }
   };
+  const handleSendCustom = (text: string) => sendCommand(text.trim() + '\n');
 
   // ── Commands ──────────────────────────────────────────────────────────────
   const handleTare        = () => sendCommand('t\n');
@@ -311,80 +379,55 @@ const LiveSensorDashboard = () => {
   const handleToggleRecording = () => {
     if (!isRecording) {
       startTimeRef.current = Date.now();
+      recordingStartedAtRef.current = new Date().toISOString();
       recordedDataRef.current = [];
       setSerialData([]);
+      setSelectedRunId(null);
       setElapsedTime(0);
     } else {
-      if (recordedDataRef.current.length > 0)
-        setSerialData([...recordedDataRef.current]);
+      // Every stop saves the recording as a new run, so starting again never loses it.
+      const data = [...recordedDataRef.current];
       startTimeRef.current = null;
       setElapsedTime(0);
+      if (data.length > 0) {
+        const run: Run = {
+          id: runs.reduce((m, r) => Math.max(m, r.id), 0) + 1,
+          startedAt: recordingStartedAtRef.current,
+          data,
+        };
+        updateRuns([...runs, run]);
+        setSelectedRunId(run.id);
+        setSerialData(data);
+        if (autoDownload) downloadRun(run);
+      }
     }
     setIsRecording(r => !r);
   };
 
-  // ── Export ────────────────────────────────────────────────────────────────
+  const selectedRun = runs.find(r => r.id === selectedRunId) ?? null;
+
+  const handleViewRun = (id: number) => {
+    const run = runs.find(r => r.id === id);
+    if (!run) return;
+    setSelectedRunId(id);
+    setSerialData(run.data);
+  };
+
+  const handleDownloadRun = (id: number) => {
+    const run = runs.find(r => r.id === id);
+    if (run) downloadRun(run);
+  };
+
+  const handleDeleteRun = (id: number) => {
+    if (!window.confirm(`Delete Run ${id}? Download it first if you still need the data.`)) return;
+    updateRuns(runs.filter(r => r.id !== id));
+    if (id === selectedRunId) { setSelectedRunId(null); setSerialData([]); }
+  };
+
+  // ── Export (the run currently shown in the graphs) ───────────────────────
   const handleExport = () => {
-    if (recordedDataRef.current.length === 0) { setError('No data to export'); return; }
-    const ts = new Date().toISOString().replace(/[:.]/g, '-');
-
-    const makeBlob = (rows: string[]) =>
-      new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-
-    const download = (blob: Blob, name: string) => {
-      const url  = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url; link.download = name; link.style.display = 'none';
-      document.body.appendChild(link); link.click();
-      setTimeout(() => { document.body.removeChild(link); URL.revokeObjectURL(url); }, 200);
-    };
-
-    // Force / all load cells CSV
-    const forceRows = [
-      'Time (s),Horiz Weight (lbs),Horiz Avg (lbs),Z-Cell0 (lbs),Z-Cell0 Avg (lbs),Z-Cell1 (lbs),Z-Cell1 Avg (lbs)',
-      ...recordedDataRef.current.map(r =>
-        [
-          parseFloat(r.timestamp).toFixed(3),
-          r.weight.toFixed(4),
-          r.avgWeight.toFixed(4),
-          r.zLoad0.toFixed(4),
-          r.avgZLoad0.toFixed(4),
-          r.zLoad1.toFixed(4),
-          r.avgZLoad1.toFixed(4),
-        ].join(',')
-      ),
-    ];
-    download(makeBlob(forceRows), `force_data_${ts}.csv`);
-
-    // Pressure CSV
-    setTimeout(() => {
-      const psiRows = [
-        'Time (s),Pressure (PSIG),Avg Pressure (PSIG)',
-        ...recordedDataRef.current.map(r =>
-          `${parseFloat(r.timestamp).toFixed(3)},${r.psi.toFixed(3)},${r.avgPsi.toFixed(3)}`
-        ),
-      ];
-      download(makeBlob(psiRows), `pressure_data_${ts}.csv`);
-    }, 100);
-
-    // Temperature CSV
-    setTimeout(() => {
-      const tempRows = [
-        'Time (s),Sensor1 Hot (C),Sensor1 Ambient (C),Sensor2 Hot (C),Sensor2 Ambient (C),Sensor3 Hot (C),Sensor3 Ambient (C)',
-        ...recordedDataRef.current.map(r =>
-          [
-            parseFloat(r.timestamp).toFixed(3),
-            r.temp1.toFixed(2),
-            r.coldJunction1.toFixed(2),
-            r.temp2.toFixed(2),
-            r.coldJunction2.toFixed(2),
-            r.temp3.toFixed(2),
-            r.coldJunction3.toFixed(2),
-          ].join(',')
-        ),
-      ];
-      download(makeBlob(tempRows), `temperature_data_${ts}.csv`);
-    }, 200);
+    if (!selectedRun) { setError('No run selected to export'); return; }
+    downloadRun(selectedRun);
   };
 
   // ── Cleanup ───────────────────────────────────────────────────────────────
@@ -408,16 +451,6 @@ const LiveSensorDashboard = () => {
     `px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
       active ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
     }`;
-
-  // ── Classify lines for the monitor color coding ───────────────────────────
-  const lineColor = (line: string) => {
-    if (/^ZL[01]:/i.test(line))             return 'text-purple-400'; // Z-axis
-    if (/Current Weight:/i.test(line))       return 'text-blue-400';  // horizontal
-    if (/AvgWeight:/i.test(line))            return 'text-blue-300';
-    if (/Psi:|Current:/i.test(line))         return 'text-red-400';   // pressure
-    if (/Sensor\s+\d+\s+Hot:/i.test(line))  return 'text-yellow-400'; // temperature
-    return 'text-gray-400';
-  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 p-6">
@@ -457,7 +490,38 @@ const LiveSensorDashboard = () => {
           onCalibrateZ1={handleCalibrateZ1}
           onToggleRecording={handleToggleRecording}
           onExport={handleExport}
-          hasData={!isRecording && recordedDataRef.current.length > 0}
+          onSendCommand={handleSendCustom}
+          hasData={!isRecording && selectedRun !== null}
+        />
+
+        {/* Board messages: replies to tare/calibrate and the commands you sent */}
+        <div className="bg-gray-900 rounded-xl shadow-lg p-4">
+          <p className="text-gray-300 font-mono text-sm mb-2">
+            💬 Board messages &amp; commands sent
+            <span className="ml-3 text-xs text-gray-500">
+              anything the board prints that isn&apos;t a sensor reading shows up here
+            </span>
+          </p>
+          <div className="h-32 overflow-y-auto font-mono text-xs space-y-0.5">
+            {messageLog.length === 0 ? (
+              <p className="text-gray-600 italic">Nothing yet. Press a Tare or Calibrate button and watch for the board&apos;s reply.</p>
+            ) : (
+              messageLog.map((line, i) => (
+                <div key={i} className={line.includes('→ sent:') ? 'text-cyan-300 font-bold' : 'text-gray-200'}>{line}</div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <SavedRuns
+          runs={runs}
+          selectedRunId={selectedRunId}
+          isRecording={isRecording}
+          autoDownload={autoDownload}
+          onAutoDownloadChange={handleAutoDownloadChange}
+          onView={handleViewRun}
+          onDownload={handleDownloadRun}
+          onDelete={handleDeleteRun}
         />
 
         {/* ── Raw Serial Monitor ─────────────────────────────────────────── */}
@@ -471,7 +535,7 @@ const LiveSensorDashboard = () => {
           <summary className="text-gray-300 font-mono text-sm p-4 cursor-pointer select-none">
             📡 Raw Serial Monitor — {rawLog.length} lines
             <span className="ml-4 text-xs text-gray-500">
-              blue=horiz · purple=Z-axis · red=pressure · yellow=temp
+              blue=horiz · purple=Z-axis · red=pressure · yellow=temp · cyan=command sent
             </span>
           </summary>
           <div className="px-4 pb-4 h-48 overflow-y-auto font-mono text-xs space-y-0.5">
@@ -488,7 +552,12 @@ const LiveSensorDashboard = () => {
         {/* Graphs */}
         <div className="bg-white p-4 rounded-xl shadow-lg">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold text-gray-800">Data Visualization</h2>
+            <h2 className="text-xl font-semibold text-gray-800">
+              Data Visualization
+              <span className="ml-3 text-base font-medium text-gray-500">
+                {isRecording ? '· recording new run' : selectedRun ? `· Run ${selectedRun.id}` : ''}
+              </span>
+            </h2>
             <div className="flex space-x-2">
               <button className={tabStyle(activeTab === 'force')}       onClick={() => setActiveTab('force')}>Force Only</button>
               <button className={tabStyle(activeTab === 'pressure')}    onClick={() => setActiveTab('pressure')}>Pressure Only</button>
@@ -549,10 +618,10 @@ const LiveSensorDashboard = () => {
         )}
 
         {/* Export notice */}
-        {!isRecording && recordedDataRef.current.length > 0 && (
+        {!isRecording && selectedRun && (
           <div className="bg-blue-50 border-l-4 border-blue-400 p-4 rounded-lg">
             <p className="text-sm text-blue-700">
-              <span className="font-medium">Export Info:</span> Three CSV files will download — force (all 3 load cells), pressure, and temperature.
+              <span className="font-medium">Export Info:</span> Export Data downloads Run {selectedRun.id} as three CSV files (force, pressure, temperature), each named starting with run{selectedRun.id}_.
             </p>
           </div>
         )}

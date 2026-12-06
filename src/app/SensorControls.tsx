@@ -1,5 +1,5 @@
 "use client"
-import React from 'react';
+import React, { useState } from 'react';
 import type { SensorControlsProps } from '../types/sensor';
 
 const SensorControls: React.FC<SensorControlsProps> = ({
@@ -14,9 +14,18 @@ const SensorControls: React.FC<SensorControlsProps> = ({
   onCalibrateZ1,
   onToggleRecording,
   onExport,
+  onSendCommand,
   hasData,
 }) => {
   const disabled = !isConnected || isRecording;
+  const [customCommand, setCustomCommand] = useState('');
+
+  const submitCustom = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customCommand.trim()) return;
+    onSendCommand(customCommand);
+    setCustomCommand('');
+  };
 
   return (
     <div className="bg-white p-6 rounded-xl shadow-lg space-y-4">
@@ -112,6 +121,27 @@ const SensorControls: React.FC<SensorControlsProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Send any text to the board, e.g. the known weight the calibration asks for */}
+      <form onSubmit={submitCustom}>
+        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Send to board</p>
+        <div className="flex gap-3">
+          <input
+            className="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono disabled:bg-gray-50"
+            placeholder="Type a command or value (e.g. the known calibration weight) and press Enter"
+            value={customCommand}
+            onChange={e => setCustomCommand(e.target.value)}
+            disabled={!isConnected}
+          />
+          <button
+            type="submit"
+            className="px-4 py-2 bg-gray-800 text-white rounded-lg font-medium hover:bg-gray-900 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+            disabled={!isConnected || !customCommand.trim()}
+          >
+            Send
+          </button>
+        </div>
+      </form>
     </div>
   );
 };

@@ -149,7 +149,7 @@ const PsiGraph: React.FC<PsiGraphProps> = ({
   };
 
   return (
-    <div className="w-full h-96 p-6">
+    <div className="w-full h-96 p-6 flex flex-col">
       <div className="flex justify-between items-center mb-4">
         <h2 className="text-xl font-semibold">
           {isRecording ? 'Live Pressure Data' : 'Pressure Analysis'}
@@ -161,11 +161,12 @@ const PsiGraph: React.FC<PsiGraphProps> = ({
         </div>
       </div>
       
-      <div className="w-full h-full">
+      {/* flex-1: take only the space under the title, so the axis label isn't cut off */}
+      <div className="w-full flex-1 min-h-0">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
             data={displayData}
-            margin={{ top: 20, right: 30, left: 20, bottom: 20 }}
+            margin={{ top: 20, right: 30, left: 20, bottom: 30 }}
           >
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis
@@ -193,7 +194,7 @@ const PsiGraph: React.FC<PsiGraphProps> = ({
                 `Time: ${label.toFixed(3)}s`
               }
             />
-            <Legend />
+            <Legend verticalAlign="top" height={28} />
             
             {/* Average line */}
             <ReferenceLine 

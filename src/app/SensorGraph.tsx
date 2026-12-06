@@ -78,7 +78,7 @@ const SensorGraph: React.FC<SensorGraphProps> = ({
   const graphTitle = title ?? (isRecording ? 'Live Sensor Data' : 'Recorded Data Analysis');
 
   return (
-    <div className="w-full h-80 p-6">
+    <div className="w-full h-80 p-6 flex flex-col">
       <div className="flex justify-between items-center mb-4">
         <h2 className="text-lg font-semibold">{graphTitle}</h2>
         <div className="text-sm bg-gray-100 px-3 py-1 rounded-md">
@@ -88,9 +88,10 @@ const SensorGraph: React.FC<SensorGraphProps> = ({
         </div>
       </div>
 
-      <div className="w-full h-full">
+      {/* flex-1: take only the space under the title, so the axis label isn't cut off */}
+      <div className="w-full flex-1 min-h-0">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={displayData} margin={{ top: 10, right: 30, left: 20, bottom: 20 }}>
+          <LineChart data={displayData} margin={{ top: 10, right: 30, left: 20, bottom: 30 }}>
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis
               dataKey="timestamp"
@@ -116,7 +117,7 @@ const SensorGraph: React.FC<SensorGraphProps> = ({
               ]}
               labelFormatter={(label: number) => `Time: ${label.toFixed(3)}s`}
             />
-            <Legend />
+            <Legend verticalAlign="top" height={28} />
             <Line
               type="monotone"
               dataKey={weightKey as string}

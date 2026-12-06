@@ -7,11 +7,6 @@ const SensorControls: React.FC<SensorControlsProps> = ({
   isRecording,
   onConnect,
   onTare,
-  onTareZ0,
-  onTareZ1,
-  onCalibrate,
-  onCalibrateZ0,
-  onCalibrateZ1,
   onToggleRecording,
   onExport,
   onSendCommand,
@@ -66,60 +61,19 @@ const SensorControls: React.FC<SensorControlsProps> = ({
         </button>
       </div>
 
-      {/* Tare row */}
+      {/* Tare — sends 't', which LoadCellCalibrationCode.ino answers with "Zero offset: …" */}
       <div>
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Tare</p>
-        <div className="grid grid-cols-3 gap-3">
-          <button
-            className="px-4 py-2 bg-gray-100 text-gray-800 rounded-lg font-medium hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            onClick={onTare}
-            disabled={disabled}
-          >
-            Horiz. Cell
-          </button>
-          <button
-            className="px-4 py-2 bg-gray-100 text-gray-800 rounded-lg font-medium hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            onClick={onTareZ0}
-            disabled={disabled}
-          >
-            Z-Cell 0
-          </button>
-          <button
-            className="px-4 py-2 bg-gray-100 text-gray-800 rounded-lg font-medium hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            onClick={onTareZ1}
-            disabled={disabled}
-          >
-            Z-Cell 1
-          </button>
-        </div>
-      </div>
-
-      {/* Calibrate row */}
-      <div>
-        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Calibrate</p>
-        <div className="grid grid-cols-3 gap-3">
-          <button
-            className="px-4 py-2 bg-amber-50 text-amber-800 rounded-lg font-medium hover:bg-amber-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            onClick={onCalibrate}
-            disabled={disabled}
-          >
-            Horiz. Cell
-          </button>
-          <button
-            className="px-4 py-2 bg-amber-50 text-amber-800 rounded-lg font-medium hover:bg-amber-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            onClick={onCalibrateZ0}
-            disabled={disabled}
-          >
-            Z-Cell 0
-          </button>
-          <button
-            className="px-4 py-2 bg-amber-50 text-amber-800 rounded-lg font-medium hover:bg-amber-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            onClick={onCalibrateZ1}
-            disabled={disabled}
-          >
-            Z-Cell 1
-          </button>
-        </div>
+        <button
+          className="px-4 py-2 bg-gray-100 text-gray-800 rounded-lg font-medium hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+          onClick={onTare}
+          disabled={disabled}
+        >
+          Tare Load Cell
+        </button>
+        <span className="ml-3 text-xs text-gray-500">
+          Remove all load first. Calibration is done over USB when uploading the code, not from here.
+        </span>
       </div>
 
       {/* Send any text to the board, e.g. the known weight the calibration asks for */}
